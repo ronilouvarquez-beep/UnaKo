@@ -84,12 +84,6 @@ const navSecondary = [
   },
 ]
 
-const user = {
-  name: "shadcn",
-  email: "m@example.com",
-  avatar: "/avatars/shadcn.jpg",
-}
-
 export function QueuingSidebar({
   ...props
 }: React.ComponentProps<typeof Sidebar>) {
@@ -132,6 +126,12 @@ export function QueuingSidebar({
                 <DropdownMenuItem href="/dashboard">Finance Office</DropdownMenuItem>
                 <DropdownMenuItem href="/dashboard/queuing-system">
                   Queuing System
+                </DropdownMenuItem>
+                <DropdownMenuItem href="/dashboard/queuing-system/registrar">
+                  Registrar Office
+                </DropdownMenuItem>
+                <DropdownMenuItem href="/dashboard/queuing-system/teller/transactions">
+                  Teller
                 </DropdownMenuItem>
               </DropdownMenu>
             </DropdownMenuTrigger>
@@ -191,7 +191,7 @@ export function QueuingSidebar({
         </SidebarGroup>
       </SidebarContent>
       <SidebarFooter>
-        <NavUser user={user} />
+        <NavUser />
       </SidebarFooter>
     </Sidebar>
   )

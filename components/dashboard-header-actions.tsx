@@ -1,12 +1,14 @@
 "use client"
 
+import { useRouter } from "next/navigation"
 import { useTheme } from "@/components/theme-provider"
+import { useSession } from "@/hooks/use-session"
+import { clearSession, initials } from "@/lib/auth"
 
 import { ThemeCustomizer, useThemeCustomizer } from "@/components/theme-customizer"
 import {
   Avatar,
   AvatarFallback,
-  AvatarImage,
 } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import {
@@ -19,18 +21,10 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
-  CreditCardIcon,
   Logout01Icon,
   Notification03Icon,
   UserCircle02Icon,
 } from "@hugeicons/core-free-icons"
-
-const user = {
-  name: "Roni Varquez",
-  email: "m@example.com",
-  avatar: "",
-  initials: "RV",
-}
 
 function NotificationsMenu() {
   return (
@@ -98,6 +92,17 @@ function ModeToggle() {
 }
 
 function HeaderUser() {
+  const router = useRouter()
+  const session = useSession()
+  const name = session?.name ?? "Guest"
+  const email = session?.email ?? ""
+  const userInitials = initials(name) || "U"
+
+  const logout = () => {
+    clearSession()
+    router.replace("/login")
+  }
+
   return (
     <DropdownMenuTrigger>
       <Button
@@ -107,9 +112,8 @@ function HeaderUser() {
         className="rounded-full"
       >
         <Avatar size="sm">
-          <AvatarImage src={user.avatar} alt={user.name} />
           <AvatarFallback className="text-[11px] font-medium">
-            {user.initials}
+            {userInitials}
           </AvatarFallback>
         </Avatar>
       </Button>
@@ -118,13 +122,12 @@ function HeaderUser() {
           <DropdownMenuLabel className="p-0 font-normal">
             <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
               <Avatar>
-                <AvatarImage src={user.avatar} alt={user.name} />
-                <AvatarFallback>{user.initials}</AvatarFallback>
+                <AvatarFallback>{userInitials}</AvatarFallback>
               </Avatar>
               <div className="grid flex-1 text-left text-sm leading-tight">
-                <span className="truncate font-medium">{user.name}</span>
+                <span className="truncate font-medium">{name}</span>
                 <span className="truncate text-xs text-muted-foreground">
-                  {user.email}
+                  {email}
                 </span>
               </div>
             </div>
@@ -136,17 +139,9 @@ function HeaderUser() {
             <HugeiconsIcon icon={UserCircle02Icon} strokeWidth={2} />
             Account
           </DropdownMenuItem>
-          <DropdownMenuItem>
-            <HugeiconsIcon icon={CreditCardIcon} strokeWidth={2} />
-            Billing
-          </DropdownMenuItem>
-          <DropdownMenuItem>
-            <HugeiconsIcon icon={Notification03Icon} strokeWidth={2} />
-            Notifications
-          </DropdownMenuItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem>
+        <DropdownMenuItem onAction={logout}>
           <HugeiconsIcon icon={Logout01Icon} strokeWidth={2} />
           Log out
         </DropdownMenuItem>

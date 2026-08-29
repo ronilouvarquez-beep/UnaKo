@@ -4,6 +4,8 @@ import * as React from "react"
 
 import { RegistrarSidebar } from "@/components/registrar-sidebar"
 import { SiteHeader } from "@/components/site-header"
+import { useQueue } from "@/hooks/use-queue"
+import { nextQueueNumber, todayLabel } from "@/lib/queue-store"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogClose, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
@@ -19,35 +21,15 @@ import {
   FilterHorizontalIcon,
   LeftToRightListBulletIcon,
   MoreHorizontalCircle01Icon,
-  PencilEdit01Icon,
   RefreshCwIcon,
   SearchIcon,
   Tick02Icon,
   UnfoldMoreIcon,
+  VolumeHighIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
-
-type Registration = {
-  name: string
-  email: string
-  studentId: string
-  queueNumber: string
-  transaction: string
-  window: string
-  date: string
-  status: "Waiting" | "Serving" | "Completed"
-}
-
-const initialRegistrations: Registration[] = [
-  { name: "Maria Santos", email: "maria.santos@ckcm.edu.ph", studentId: "2024-0142", queueNumber: "R-110", transaction: "Enrollment", window: "Window 1", date: "08/29/2026", status: "Waiting" },
-  { name: "Jose Ramirez", email: "jose.ramirez@ckcm.edu.ph", studentId: "2023-0088", queueNumber: "R-111", transaction: "Transcript Request", window: "Window 2", date: "08/29/2026", status: "Waiting" },
-  { name: "Ana Cruz", email: "ana.cruz@ckcm.edu.ph", studentId: "2022-0215", queueNumber: "R-108", transaction: "Enrollment", window: "Window 1", date: "08/29/2026", status: "Serving" },
-  { name: "Paolo Reyes", email: "paolo.reyes@ckcm.edu.ph", studentId: "2024-0301", queueNumber: "R-109", transaction: "Transcript Request", window: "Window 2", date: "08/29/2026", status: "Serving" },
-  { name: "Liza Mendoza", email: "liza.mendoza@ckcm.edu.ph", studentId: "2021-0064", queueNumber: "R-104", transaction: "Certification", window: "Window 3", date: "08/29/2026", status: "Serving" },
-  { name: "Carlo Dela Cruz", email: "carlo.delacruz@ckcm.edu.ph", studentId: "2023-0190", queueNumber: "R-112", transaction: "Enrollment", window: "Window 1", date: "08/29/2026", status: "Waiting" },
-  { name: "Jenny Flores", email: "jenny.flores@ckcm.edu.ph", studentId: "2022-0118", queueNumber: "R-101", transaction: "Enrollment", window: "Window 1", date: "08/28/2026", status: "Completed" },
-  { name: "Mark Villanueva", email: "mark.villanueva@ckcm.edu.ph", studentId: "2024-0077", queueNumber: "R-102", transaction: "Certification", window: "Window 3", date: "08/28/2026", status: "Completed" },
-]
+import { announceNumber } from "@/lib/announce"
+import type { QueueStatus } from "@/lib/queue-store"
 
 const columns = [
   { key: "queueNumber", label: "Queue Number" },
@@ -60,14 +42,14 @@ const columns = [
 
 type ColumnKey = (typeof columns)[number]["key"]
 
-const statusClass: Record<Registration["status"], string> = {
+const statusClass: Record<QueueStatus, string> = {
   Waiting: "border border-orange-500/50 text-orange-400",
   Serving: "bg-orange-500 font-medium text-black",
   Completed: "bg-emerald-500 font-medium text-white",
 }
 
 export default function Page() {
-  const [registrations, setRegistrations] = React.useState(initialRegistrations)
+  const { tickets: registrations, updateAll } = useQueue("registrar")
   const [search, setSearch] = React.useState("")
   const [newRegistrationOpen, setNewRegistrationOpen] = React.useState(false)
   const [filterStatus, setFilterStatus] = React.useState("All")
@@ -88,7 +70,9 @@ export default function Page() {
 
   const filteredRegistrations = registrations
     .filter((registration) =>
-      Object.values(registration).some((value) => value.toLowerCase().includes(search.toLowerCase()))
+      Object.values(registration).some((value) =>
+        String(value).toLowerCase().includes(search.toLowerCase())
+      )
     )
     .filter((registration) => filterStatus === "All" || registration.status === filterStatus)
     .sort((first, second) => {
@@ -134,20 +118,13 @@ export default function Page() {
     const windowName = formData.get("window")?.toString() ?? ""
     if (!transaction || !windowName) return
 
-    const nextNumber = registrations.reduce((highest, registration) => {
-      const value = Number(registration.queueNumber.replace("R-", ""))
-      return Number.isNaN(value) ? highest : Math.max(highest, value)
-    }, 100)
-
-    setRegistrations((current) => [
+    updateAll((current) => [
       {
-        name: "",
-        email: "",
-        studentId: "",
-        queueNumber: `R-${String(nextNumber + 1).padStart(3, "0")}`,
+        office: "registrar",
+        queueNumber: nextQueueNumber("registrar", current),
         transaction,
         window: windowName,
-        date: new Date().toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }),
+        date: todayLabel(),
         status: "Waiting",
       },
       ...current,
@@ -156,8 +133,33 @@ export default function Page() {
     setPage(1)
   }
 
+  const callRegistration = (queueNumber: string, windowName: string) => {
+    updateAll((current) =>
+      current.map((ticket) => {
+        if (ticket.office !== "registrar") return ticket
+        if (ticket.window === windowName && ticket.status === "Serving") {
+          return { ...ticket, status: "Completed" }
+        }
+        if (ticket.queueNumber === queueNumber) {
+          return { ...ticket, status: "Serving" }
+        }
+        return ticket
+      })
+    )
+    const ticket = registrations.find((item) => item.queueNumber === queueNumber)
+    if (ticket) announceNumber(ticket.queueNumber, ticket.transaction)
+  }
+
+  const completeRegistration = (queueNumber: string) => {
+    updateAll((current) =>
+      current.map((ticket) =>
+        ticket.queueNumber === queueNumber ? { ...ticket, status: "Completed" as const } : ticket
+      )
+    )
+  }
+
   const removeRegistration = (queueNumber: string) => {
-    setRegistrations((current) => current.filter((registration) => registration.queueNumber !== queueNumber))
+    updateAll((current) => current.filter((ticket) => ticket.queueNumber !== queueNumber))
   }
 
   return (
@@ -288,10 +290,18 @@ export default function Page() {
                             <HugeiconsIcon icon={MoreHorizontalCircle01Icon} strokeWidth={2} />
                           </Button>
                           <DropdownMenu className="min-w-32" placement="bottom end">
-                            <DropdownMenuItem>
-                              <HugeiconsIcon icon={PencilEdit01Icon} strokeWidth={2} />
-                              Edit
-                            </DropdownMenuItem>
+                            {registration.status === "Waiting" ? (
+                              <DropdownMenuItem onAction={() => callRegistration(registration.queueNumber, registration.window)}>
+                                <HugeiconsIcon icon={VolumeHighIcon} strokeWidth={2} />
+                                Call
+                              </DropdownMenuItem>
+                            ) : null}
+                            {registration.status === "Serving" ? (
+                              <DropdownMenuItem onAction={() => completeRegistration(registration.queueNumber)}>
+                                <HugeiconsIcon icon={Tick02Icon} strokeWidth={2} />
+                                Complete
+                              </DropdownMenuItem>
+                            ) : null}
                             <DropdownMenuItem variant="destructive" onAction={() => removeRegistration(registration.queueNumber)}>
                               <HugeiconsIcon icon={Delete02Icon} strokeWidth={2} />
                               Delete

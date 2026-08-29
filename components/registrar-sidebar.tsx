@@ -56,12 +56,6 @@ const navSecondary = [
   },
 ]
 
-const user = {
-  name: "Registrar",
-  email: "registrar@ckcm.edu.ph",
-  avatar: "/avatars/shadcn.jpg",
-}
-
 export function RegistrarSidebar({
   ...props
 }: React.ComponentProps<typeof Sidebar>) {
@@ -156,7 +150,7 @@ export function RegistrarSidebar({
         </SidebarGroup>
       </SidebarContent>
       <SidebarFooter>
-        <NavUser user={user} />
+        <NavUser />
       </SidebarFooter>
     </Sidebar>
   )

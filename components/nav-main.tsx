@@ -37,6 +37,7 @@ export function NavMain({
           {items.map((item) => (
             <SidebarMenuItem key={item.title}>
               <SidebarMenuButton
+                href={item.url}
                 tooltip={item.title}
                 isActive={item.title === "Dashboard"}
               >

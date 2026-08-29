@@ -13,35 +13,12 @@ import {
   CarouselPrevious,
 } from "@/components/ui/carousel"
 import { Separator } from "@/components/ui/separator"
+import { useQueue } from "@/hooks/use-queue"
+import { OFFICE_WINDOWS, type QueueOffice } from "@/lib/queue-store"
 import { Clock01Icon, FullScreenIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
-const nowServing = [
-  { window: "Window 1", transaction: "Enrollment", number: "R-108" },
-  { window: "Window 2", transaction: "Transcript Request", number: "R-109" },
-  { window: "Window 3", transaction: "Certification", number: "R-104" },
-]
-
-const waitingNumbers = [
-  { transaction: "Enrollment", number: "R-110", window: "Window 1" },
-  { transaction: "Transcript Request", number: "R-111", window: "Window 2" },
-  { transaction: "Enrollment", number: "R-112", window: "Window 1" },
-  { transaction: "Certification", number: "R-113", window: "Window 3" },
-  { transaction: "Enrollment", number: "R-114", window: "Window 1" },
-  { transaction: "Transcript Request", number: "R-115", window: "Window 2" },
-  { transaction: "Enrollment", number: "R-116", window: "Window 1" },
-  { transaction: "Certification", number: "R-117", window: "Window 3" },
-  { transaction: "Enrollment", number: "R-118", window: "Window 1" },
-  { transaction: "Transcript Request", number: "R-119", window: "Window 2" },
-  { transaction: "Enrollment", number: "R-120", window: "Window 1" },
-  { transaction: "Certification", number: "R-121", window: "Window 3" },
-  { transaction: "Enrollment", number: "R-122", window: "Window 1" },
-  { transaction: "Transcript Request", number: "R-123", window: "Window 2" },
-]
-
 const waitingLimit = 10
-const visibleWaitingNumbers = waitingNumbers.slice(0, waitingLimit)
-const remainingWaiting = waitingNumbers.length - visibleWaitingNumbers.length
 
 const slides = [
   {
@@ -66,10 +43,25 @@ const slides = [
 export function RegistrarViewScreen({
   title,
   description,
+  office = "registrar",
 }: {
   title: string
   description: string
+  office?: QueueOffice
 }) {
+  const { tickets } = useQueue(office)
+  const windows = OFFICE_WINDOWS[office]
+  const nowServing = windows.map((windowName) => {
+    const serving = tickets.find((ticket) => ticket.window === windowName && ticket.status === "Serving")
+    return {
+      window: windowName,
+      transaction: serving?.transaction ?? "Idle",
+      number: serving?.queueNumber ?? "—",
+    }
+  })
+  const waitingNumbers = tickets.filter((ticket) => ticket.status === "Waiting")
+  const visibleWaitingNumbers = waitingNumbers.slice(0, waitingLimit)
+  const remainingWaiting = waitingNumbers.length - visibleWaitingNumbers.length
   const displayRef = React.useRef<HTMLElement>(null)
   const [currentTime, setCurrentTime] = React.useState<Date | null>(null)
   const [carouselApi, setCarouselApi] = React.useState<CarouselApi>()
@@ -221,19 +213,27 @@ export function RegistrarViewScreen({
                     </tr>
                   </thead>
                   <tbody>
-                    {visibleWaitingNumbers.map((ticket, index) => (
+                    {visibleWaitingNumbers.length > 0 ? (
+                      visibleWaitingNumbers.map((ticket, index) => (
                       <tr
-                        key={ticket.number}
+                        key={ticket.queueNumber}
                         className={`border-b last:border-0 ${index === 0 ? "bg-orange-500/10" : ""}`}
                       >
                         <td className="break-words px-3 py-3">{ticket.transaction}</td>
                         <td className="px-3 py-3 font-medium">
-                          {ticket.number}
+                          {ticket.queueNumber}
                           {index === 0 ? <span className="ml-2 text-xs text-orange-400">Next</span> : null}
                         </td>
                         <td className="break-words px-3 py-3 text-muted-foreground">{ticket.window}</td>
                       </tr>
-                    ))}
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={3} className="px-3 py-8 text-center text-muted-foreground">
+                          No waiting numbers
+                        </td>
+                      </tr>
+                    )}
                     {remainingWaiting > 0 ? (
                       <tr>
                         <td colSpan={3} className="px-3 py-3 text-center text-muted-foreground">
@@ -250,7 +250,9 @@ export function RegistrarViewScreen({
         <Card className="flex min-h-[360px] min-w-0 flex-col">
           <CardHeader>
             <CardTitle>Presentation</CardTitle>
-            <CardDescription>Registrar office announcements</CardDescription>
+            <CardDescription>
+              {office === "teller" ? "Cashier window announcements" : "Registrar office announcements"}
+            </CardDescription>
           </CardHeader>
           <CardContent className="flex min-h-0 flex-1 flex-col">
             <Carousel

@@ -1,8 +1,10 @@
 "use client"
 
 import { useRouter } from "next/navigation"
+import * as React from "react"
 
 import { cn } from "@/lib/utils"
+import { authenticate, ROLE_HOME } from "@/lib/auth"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -20,33 +22,26 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 
-const demoAccounts = [
-  { email: "teller@ckcm.edu.ph", password: "password123", role: "teller" },
-  { email: "admin@ckcm.edu.ph", password: "admin123", role: "admin" },
-  { email: "registrar@ckcm.edu.ph", password: "registrar123", role: "registrar" },
-]
+const destinations = ROLE_HOME
 
 export function LoginForm({
   className,
   ...props
 }: React.ComponentProps<"div">) {
   const router = useRouter()
+  const [error, setError] = React.useState("")
 
   const handleLogin = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const formData = new FormData(event.currentTarget)
-    const email = formData.get("email")?.toString().trim().toLowerCase() ?? ""
+    const email = formData.get("email")?.toString() ?? ""
     const password = formData.get("password")?.toString() ?? ""
-    const accounts = JSON.parse(localStorage.getItem("ckcm-accounts") ?? "[]") as { email: string; password: string; role: string }[]
-    const account = [...demoAccounts, ...accounts].find((savedAccount) => savedAccount.email === email && savedAccount.password === password)
-    const role = account?.role ?? (email.includes("teller") ? "teller" : email.includes("registrar") ? "registrar" : "admin")
-    localStorage.setItem("ckcm-role", role)
-    const destinations: Record<string, string> = {
-      teller: "/dashboard/queuing-system/teller",
-      registrar: "/dashboard/queuing-system/registrar",
-      admin: "/dashboard/queuing-system",
+    const session = authenticate(email, password)
+    if (!session) {
+      setError("Invalid email or password.")
+      return
     }
-    router.push(destinations[role] ?? "/dashboard/queuing-system")
+    router.push(destinations[session.role])
   }
 
   return (
@@ -109,6 +104,7 @@ export function LoginForm({
                 </div>
                 <Input id="password" name="password" type="password" required />
               </Field>
+              {error ? <p className="text-center text-sm text-destructive">{error}</p> : null}
               <Field>
                 <Button type="submit">Login</Button>
                 <FieldDescription className="text-center">

@@ -1,5 +1,7 @@
 "use client"
 
+import * as React from "react"
+
 import { NavMain } from "@/components/nav-main"
 import { NavSecondary } from "@/components/nav-secondary"
 import { NavUser } from "@/components/nav-user"
@@ -51,7 +53,7 @@ const navMain = [
   },
   {
     title: "Viewer",
-    url: "#",
+    url: "/dashboard/queuing-system/teller/viewer",
     icon: <HugeiconsIcon icon={DashboardSquare01Icon} strokeWidth={2} />,
   },
   {
@@ -78,12 +80,6 @@ const navSecondary = [
     icon: <HugeiconsIcon icon={HelpCircleIcon} strokeWidth={2} />,
   },
 ]
-
-const user = {
-  name: "shadcn",
-  email: "m@example.com",
-  avatar: "/avatars/shadcn.jpg",
-}
 
 export function TellerSidebar({
   ...props
@@ -163,7 +159,7 @@ export function TellerSidebar({
         <NavSecondary items={navSecondary} className="mt-auto" />
       </SidebarContent>
       <SidebarFooter>
-        <NavUser user={user} />
+        <NavUser />
       </SidebarFooter>
     </Sidebar>
   )
