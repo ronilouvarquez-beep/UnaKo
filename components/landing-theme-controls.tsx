@@ -1,25 +1,26 @@
 "use client"
 
-import { useTheme } from "@/components/theme-provider"
 import { ThemeCustomizer, useThemeCustomizer } from "@/components/theme-customizer"
 import { Button } from "@/components/ui/button"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Moon01Icon, Sun01Icon } from "@hugeicons/core-free-icons"
 
 export function LandingThemeControls() {
-  const { resolvedTheme } = useTheme()
   const { toggleMode } = useThemeCustomizer()
-  const isDark = resolvedTheme === "dark"
 
   return (
     <div className="flex items-center">
       <Button
         variant="ghost"
         size="icon"
-        aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
-        onPress={() => toggleMode(resolvedTheme)}
+        aria-label="Toggle theme"
+        onPress={() => {
+          const isDark = document.documentElement.classList.contains("dark")
+          toggleMode(isDark ? "dark" : "light")
+        }}
       >
-        <HugeiconsIcon icon={isDark ? Sun01Icon : Moon01Icon} strokeWidth={2} />
+        <HugeiconsIcon icon={Sun01Icon} strokeWidth={2} className="hidden dark:block" />
+        <HugeiconsIcon icon={Moon01Icon} strokeWidth={2} className="dark:hidden" />
       </Button>
       <ThemeCustomizer />
     </div>

@@ -26,13 +26,7 @@ export function ThemeProvider({
   enableSystem = true,
 }: ThemeProviderProps) {
   const [theme, setThemeState] = React.useState(defaultTheme)
-  const resolvedTheme =
-    theme === "system" && enableSystem
-      ? typeof window !== "undefined" &&
-        window.matchMedia("(prefers-color-scheme: dark)").matches
-        ? "dark"
-        : "light"
-      : theme
+  const [resolvedTheme, setResolvedTheme] = React.useState("light")
 
   const setTheme = React.useCallback((nextTheme: string) => {
     setThemeState(nextTheme)
@@ -40,14 +34,31 @@ export function ThemeProvider({
   }, [])
 
   React.useEffect(() => {
-    const root = document.documentElement
-    if (attribute === "class") {
-      root.classList.remove("light", "dark")
-      root.classList.add(resolvedTheme)
-    } else {
-      root.setAttribute("data-theme", resolvedTheme)
+    const media = window.matchMedia("(prefers-color-scheme: dark)")
+    const resolve = (current: string) =>
+      current === "system" && enableSystem
+        ? media.matches
+          ? "dark"
+          : "light"
+        : current
+
+    const apply = (current: string) => {
+      const resolved = resolve(current)
+      setResolvedTheme(resolved)
+      const root = document.documentElement
+      if (attribute === "class") {
+        root.classList.remove("light", "dark")
+        root.classList.add(resolved)
+      } else {
+        root.setAttribute("data-theme", resolved)
+      }
     }
-  }, [attribute, resolvedTheme])
+
+    apply(theme)
+    const onChange = () => apply(theme)
+    media.addEventListener("change", onChange)
+    return () => media.removeEventListener("change", onChange)
+  }, [attribute, enableSystem, theme])
 
   return (
     <ThemeContext.Provider
