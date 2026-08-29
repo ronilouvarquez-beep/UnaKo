@@ -132,6 +132,62 @@
   animation: hologram 4s linear infinite;
 }
 
+@keyframes splash-run {
+  0% {
+    transform: translateX(-48vw);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@keyframes splash-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
+
+@keyframes splash-stride {
+  0%,
+  100% {
+    transform: rotate(30deg);
+  }
+  50% {
+    transform: rotate(-34deg);
+  }
+}
+
+@keyframes splash-stride-opp {
+  0%,
+  100% {
+    transform: rotate(-30deg);
+  }
+  50% {
+    transform: rotate(34deg);
+  }
+}
+
+@keyframes splash-dust {
+  0%,
+  100% {
+    opacity: 0.15;
+    transform: scaleX(0.7);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scaleX(1);
+  }
+}
+
 .cursor-grid-light {
   mask-image: radial-gradient(
     480px circle at var(--cursor-x, 50%) var(--cursor-y, 18%),

@@ -265,11 +265,11 @@ export default function Home() {
         <div className="mx-auto grid w-full max-w-6xl gap-10 px-6 py-16 sm:grid-cols-4">
           <div className="sm:col-span-1">
             <Link href="/" className="flex items-center gap-2">
-              <Image src="/ckcm.jpg" alt="" width={24} height={24} className="size-6 rounded-md object-cover" />
-              <span className="text-sm font-semibold">CKCM Queuing</span>
+              <Image src="/logo.png" alt="" width={24} height={24} className="size-6 rounded-md object-cover" />
+              <span className="text-sm font-semibold">UnaKo</span>
             </Link>
             <p className="mt-4 text-sm leading-6 text-muted-foreground">
-              Living Christ Values; Achieving Excellence
+              Smart Queuing System
             </p>
           </div>
           <div>
@@ -299,7 +299,7 @@ export default function Home() {
         </div>
         <div className="border-t border-border">
           <p className="mx-auto flex w-full max-w-6xl px-6 py-6 text-xs text-muted-foreground">
-            © {new Date().getFullYear()} Christ the King College de Maranding, Inc.
+            © {new Date().getFullYear()} UnaKo
           </p>
         </div>
       </footer>
