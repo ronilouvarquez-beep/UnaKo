@@ -8,7 +8,7 @@ import { Moon01Icon, Sun01Icon } from "@hugeicons/core-free-icons"
 
 export function LandingThemeControls() {
   const { resolvedTheme } = useTheme()
-  const { setMode } = useThemeCustomizer()
+  const { toggleMode } = useThemeCustomizer()
   const isDark = resolvedTheme === "dark"
 
   return (
@@ -16,22 +16,10 @@ export function LandingThemeControls() {
       <Button
         variant="ghost"
         size="icon"
-        aria-label="Light mode"
-        aria-pressed={!isDark}
-        className={!isDark ? "text-foreground" : "text-muted-foreground"}
-        onPress={() => setMode("light")}
+        aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
+        onPress={() => toggleMode(resolvedTheme)}
       >
-        <HugeiconsIcon icon={Sun01Icon} strokeWidth={2} />
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label="Dark mode"
-        aria-pressed={isDark}
-        className={isDark ? "text-foreground" : "text-muted-foreground"}
-        onPress={() => setMode("dark")}
-      >
-        <HugeiconsIcon icon={Moon01Icon} strokeWidth={2} />
+        <HugeiconsIcon icon={isDark ? Sun01Icon : Moon01Icon} strokeWidth={2} />
       </Button>
       <ThemeCustomizer />
     </div>

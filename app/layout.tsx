@@ -7,10 +7,12 @@ import { Toaster } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = {
-  title: "CKCM Queuing System",
+  title: "UnaKo",
   description: "Call numbers, manage windows, and serve students in order at Christ the King College de Maranding, Inc.",
   icons: {
-    icon: "/ckcm.jpg",
+    icon: "/logo.png",
+    apple: "/logo.png",
+    shortcut: "/logo.png",
   },
 };
 

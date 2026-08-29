@@ -71,14 +71,22 @@ export default function Home() {
         <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-6 px-6">
           <Link href="/" className="flex items-center gap-2.5">
             <Image
-              src="/ckcm.jpg"
+              src="/logo.png"
               alt="Christ the King College de Maranding, Inc."
-              width={28}
-              height={28}
-              className="size-7 rounded-md object-cover"
+              width={48}
+              height={48}
+              className="h-12 w-auto object-contain dark:hidden"
               priority
             />
-            <span className="text-sm font-semibold tracking-tight">CKCM</span>
+            <Image
+              src="/logo-dark.png"
+              alt=""
+              width={48}
+              height={48}
+              className="hidden h-12 w-auto object-contain dark:block"
+              priority
+            />
+            <span className="text-sm font-semibold tracking-tight">UnaKo</span>
           </Link>
           <nav className="hidden items-center gap-6 text-sm text-muted-foreground md:flex">
             {navLinks.map((link) => (
@@ -114,7 +122,7 @@ export default function Home() {
         <section className="flex w-full flex-col items-center pt-20 pb-10 text-center sm:pt-28">
           <p className="mb-6 inline-flex items-center gap-2 rounded-full border border-border bg-background/80 px-3 py-1 text-xs text-muted-foreground">
             <span className="size-1.5 rounded-full hologram-orb" />
-            Christ the King College de Maranding, Inc.
+            Smart Queuing System
             <span className="hologram-text font-medium">Queuing System</span>
           </p>
           <h1 className="max-w-4xl text-5xl font-semibold tracking-tight sm:text-7xl sm:leading-[1.05]">
