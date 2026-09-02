@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server"
 
-import { mapStoredRole } from "@/lib/auth"
+import { mapStoredRole, type LoginRole } from "@/lib/auth"
 import { createSupabaseClient } from "@/lib/supabase"
 
-const fallbackRoles = [
+const fallbackRoles: Array<{ id: string; name: string; slug: LoginRole; status: string }> = [
   { id: "admin", name: "Admin", slug: "admin", status: "active" },
   { id: "teller", name: "Teller", slug: "teller", status: "active" },
   { id: "registrar", name: "Registrar", slug: "registrar", status: "active" },

@@ -203,7 +203,7 @@ export default function Page() {
     const transactions = uniqueTransactionNames(
       selectedTransactionNames.map((transaction) => ({ transaction }))
     )
-    if (!Number.isInteger(windowNumber) || windowNumber < 1 || transactions.length === 0 || !Number.isInteger(slots) || slots < 1) {
+    if (windowNumber == null || !Number.isInteger(windowNumber) || windowNumber < 1 || transactions.length === 0 || !Number.isInteger(slots) || slots < 1) {
       toast.error("Select a window, at least one transaction, and enter slots.")
       return
     }
