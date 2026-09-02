@@ -41,7 +41,7 @@ const navMain = [
   },
   {
     title: "Manage Queues",
-    url: "#",
+    url: "/dashboard/queuing-system/manage-queues",
     icon: <HugeiconsIcon icon={UserGroupIcon} strokeWidth={2} />,
   },
   {
@@ -60,12 +60,7 @@ const navMain = [
     icon: <HugeiconsIcon icon={Settings05Icon} strokeWidth={2} />,
   },
   {
-    title: "Teller",
-    url: "/dashboard/queuing-system/teller",
-    icon: <HugeiconsIcon icon={UserGroupIcon} strokeWidth={2} />,
-  },
-  {
-    title: "Transactions",
+    title: "Teller Transaction",
     url: "/dashboard/queuing-system/transactions",
     icon: <HugeiconsIcon icon={Settings05Icon} strokeWidth={2} />,
   },
@@ -129,9 +124,6 @@ export function QueuingSidebar({
                 </DropdownMenuItem>
                 <DropdownMenuItem href="/dashboard/queuing-system/registrar">
                   Registrar Office
-                </DropdownMenuItem>
-                <DropdownMenuItem href="/dashboard/queuing-system/teller/transactions">
-                  Teller
                 </DropdownMenuItem>
               </DropdownMenu>
             </DropdownMenuTrigger>

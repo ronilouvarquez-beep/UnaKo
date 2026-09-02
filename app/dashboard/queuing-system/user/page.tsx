@@ -20,14 +20,12 @@ import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import {
-  getAllAccounts,
   initials,
-  isDemoEmail,
-  removeAccount,
+  mapStoredRole,
   saveAccount,
-  type Account,
   type LoginRole,
 } from "@/lib/auth"
+import type { DbRole, DbUser } from "@/lib/db-users"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Add01Icon,
@@ -48,7 +46,7 @@ const columns = [
   { key: "name", label: "Name" },
   { key: "email", label: "Email" },
   { key: "role", label: "Role" },
-  { key: "source", label: "Type" },
+  { key: "username", label: "Username" },
   { key: "actions", label: "Actions" },
 ] as const
 
@@ -60,12 +58,16 @@ const roleClass: Record<LoginRole, string> = {
   registrar: "bg-emerald-500 font-medium text-white",
 }
 
-function isRole(value: string): value is LoginRole {
-  return value === "admin" || value === "teller" || value === "registrar"
+function roleBadgeClass(role: string) {
+  const mapped = mapStoredRole(role)
+  if (mapped && roleClass[mapped]) return roleClass[mapped]
+  return "bg-muted text-foreground"
 }
 
 export default function Page() {
-  const [accounts, setAccounts] = React.useState<Account[]>([])
+  const [users, setUsers] = React.useState<DbUser[]>([])
+  const [roles, setRoles] = React.useState<DbRole[]>([])
+  const [saving, setSaving] = React.useState(false)
   const [search, setSearch] = React.useState("")
   const [newUserOpen, setNewUserOpen] = React.useState(false)
   const [filterRole, setFilterRole] = React.useState("All")
@@ -79,26 +81,48 @@ export default function Page() {
     name: true,
     email: true,
     role: true,
-    source: true,
+    username: true,
     actions: true,
   })
 
-  const refresh = React.useCallback(() => {
-    setAccounts(getAllAccounts())
+  const refresh = React.useCallback(async () => {
+    const response = await fetch("/api/users")
+    const payload = await response.json()
+    if (!response.ok) {
+      toast.error(typeof payload.error === "string" ? payload.error : "Could not load users from Supabase.")
+      return
+    }
+    setUsers(Array.isArray(payload) ? payload : [])
   }, [])
 
   React.useEffect(() => {
-    refresh()
+    void refresh()
+    void fetch("/api/roles")
+      .then((response) => response.json())
+      .then((payload) => {
+        const nextRoles = Array.isArray(payload) ? payload : []
+        setRoles(nextRoles)
+      })
+      .catch(() => {
+        setRoles([
+          { id: "admin", name: "Admin", slug: "admin", status: "active" },
+          { id: "teller", name: "Teller", slug: "teller", status: "active" },
+          { id: "registrar", name: "Registrar", slug: "registrar", status: "active" },
+        ])
+      })
   }, [refresh])
 
-  const rows = accounts.map((account) => ({
-    ...account,
-    source: isDemoEmail(account.email) ? "Demo" : "Custom",
+  const rows = users.map((user) => ({
+    id: user.id,
+    name: user.full_name?.trim() || user.username || user.email,
+    email: user.email,
+    role: user.role,
+    username: user.username || "—",
   }))
 
   const filteredUsers = rows
     .filter((user) =>
-      `${user.name} ${user.email} ${user.role} ${user.source}`.toLowerCase().includes(search.toLowerCase())
+      `${user.name} ${user.email} ${user.role} ${user.username}`.toLowerCase().includes(search.toLowerCase())
     )
     .filter((user) => filterRole === "All" || user.role === filterRole)
     .sort((first, second) => {
@@ -128,10 +152,10 @@ export default function Page() {
     setSortAscending(true)
     setPage(1)
     setPageSize(10)
-    setVisibleColumns({ name: true, email: true, role: true, source: true, actions: true })
+    setVisibleColumns({ name: true, email: true, role: true, username: true, actions: true })
   }
 
-  const createUser = (event: React.FormEvent<HTMLFormElement>) => {
+  const createUser = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const formData = new FormData(event.currentTarget)
     const email = formData.get("institutional-email")?.toString().trim().toLowerCase() ?? ""
@@ -141,10 +165,11 @@ export default function Page() {
     const firstName = formData.get("first-name")?.toString().trim() ?? ""
     const middleName = formData.get("middle-name")?.toString().trim() ?? ""
     const lastName = formData.get("last-name")?.toString().trim() ?? ""
-    const name = [firstName, middleName, lastName].filter(Boolean).join(" ")
+    const fullName = [firstName, middleName, lastName].filter(Boolean).join(" ")
+    const loginRole = mapStoredRole(role)
 
-    if (!email || !password || !name || !isRole(role)) {
-      toast.error("Fill in name, email, password, and role.")
+    if (!email || !password || !fullName || !loginRole) {
+      toast.error("Fill in name, email, password, and a stored role.")
       return
     }
     if (password !== confirmPassword) {
@@ -155,24 +180,44 @@ export default function Page() {
       toast.error("Password must be at least 6 characters.")
       return
     }
-    if (getAllAccounts().some((account) => account.email === email)) {
-      toast.error("That email is already in use.")
-      return
-    }
 
-    saveAccount({ email, password, role, name })
-    refresh()
-    setNewUserOpen(false)
-    toast.success(`${name} can now sign in as ${role}.`)
+    setSaving(true)
+    try {
+      const response = await fetch("/api/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email,
+          password,
+          role: loginRole,
+          full_name: fullName,
+        }),
+      })
+      const payload = await response.json()
+      if (!response.ok) {
+        toast.error(typeof payload.error === "string" ? payload.error : "Could not save user to Supabase.")
+        return
+      }
+
+      saveAccount({ email, password, role: loginRole, name: fullName })
+      await refresh()
+      setNewUserOpen(false)
+      toast.success(`${fullName} was saved as ${loginRole}.`)
+    } catch {
+      toast.error("Could not save user to Supabase.")
+    } finally {
+      setSaving(false)
+    }
   }
 
-  const deleteUser = (email: string) => {
-    if (isDemoEmail(email)) {
-      toast.error("Demo accounts cannot be deleted.")
+  const deleteUser = async (id: string) => {
+    const response = await fetch(`/api/users/${id}`, { method: "DELETE" })
+    const payload = await response.json().catch(() => ({}))
+    if (!response.ok) {
+      toast.error(typeof payload.error === "string" ? payload.error : "Could not delete user.")
       return
     }
-    removeAccount(email)
-    refresh()
+    await refresh()
     toast.success("User removed.")
   }
 
@@ -193,7 +238,7 @@ export default function Page() {
             <div>
               <h1 className="text-3xl font-semibold tracking-tight">Users</h1>
               <p className="mt-1 text-base text-muted-foreground">
-                Create admin, teller, and registrar accounts that can sign in.
+                Add users to Supabase Postgres. Their role is stored on the users table.
               </p>
             </div>
             <Button size="lg" className="bg-orange-500 text-black hover:bg-orange-400" onPress={() => setNewUserOpen(true)}>
@@ -232,9 +277,11 @@ export default function Page() {
                   className="h-10 rounded-md border bg-background px-2 text-sm"
                 >
                   <option>All</option>
-                  <option value="admin">Admin</option>
-                  <option value="teller">Teller</option>
-                  <option value="registrar">Registrar</option>
+                  {roles.map((role) => (
+                    <option key={role.id} value={role.slug}>
+                      {role.name}
+                    </option>
+                  ))}
                 </select>
               ) : null}
             </div>
@@ -286,8 +333,15 @@ export default function Page() {
                 </tr>
               </thead>
               <tbody>
+                {visibleUsers.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="px-3 py-10 text-center text-muted-foreground">
+                      No users in the database yet.
+                    </td>
+                  </tr>
+                ) : null}
                 {visibleUsers.map((user) => (
-                  <tr key={user.email} className="border-b transition-colors hover:bg-muted/50 last:border-0">
+                  <tr key={user.id} className="border-b transition-colors hover:bg-muted/50 last:border-0">
                     {visibleColumns.name ? (
                       <td className="px-3 py-3">
                         <div className="flex items-center gap-3">
@@ -304,15 +358,11 @@ export default function Page() {
                     {visibleColumns.email ? <td className="px-3 py-3 text-muted-foreground">{user.email}</td> : null}
                     {visibleColumns.role ? (
                       <td className="px-3 py-3">
-                        <span className={`rounded-full px-2.5 py-1 text-xs capitalize ${roleClass[user.role]}`}>{user.role}</span>
+                        <span className={`rounded-full px-2.5 py-1 text-xs capitalize ${roleBadgeClass(user.role)}`}>{user.role}</span>
                       </td>
                     ) : null}
-                    {visibleColumns.source ? (
-                      <td className="px-3 py-3">
-                        <span className="inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs">
-                          {user.source}
-                        </span>
-                      </td>
+                    {visibleColumns.username ? (
+                      <td className="px-3 py-3 text-muted-foreground">{user.username}</td>
                     ) : null}
                     {visibleColumns.actions ? (
                       <td className="px-3 py-3">
@@ -321,11 +371,7 @@ export default function Page() {
                             <HugeiconsIcon icon={MoreHorizontalCircle01Icon} strokeWidth={2} />
                           </Button>
                           <DropdownMenu className="min-w-32" placement="bottom end">
-                            <DropdownMenuItem
-                              variant="destructive"
-                              isDisabled={user.source === "Demo"}
-                              onAction={() => deleteUser(user.email)}
-                            >
+                            <DropdownMenuItem variant="destructive" onAction={() => void deleteUser(user.id)}>
                               <HugeiconsIcon icon={Delete02Icon} strokeWidth={2} />
                               Delete
                             </DropdownMenuItem>
@@ -377,7 +423,7 @@ export default function Page() {
         >
           <DialogHeader>
             <DialogTitle className="text-xl font-semibold">Create User</DialogTitle>
-            <DialogDescription>Create an admin, teller, or registrar login.</DialogDescription>
+            <DialogDescription>The selected role is saved to the users table in Postgres.</DialogDescription>
           </DialogHeader>
           <form className="grid gap-4" onSubmit={createUser}>
             <section className="grid gap-2.5">
@@ -390,9 +436,11 @@ export default function Page() {
                 <Label htmlFor="user-role">Role</Label>
                 <select id="user-role" name="user-role" required className="h-9 rounded-md border border-input bg-background px-3 text-sm">
                   <option value="">Select role</option>
-                  <option value="admin">Admin</option>
-                  <option value="teller">Teller</option>
-                  <option value="registrar">Registrar</option>
+                  {roles.map((role) => (
+                    <option key={role.id} value={role.slug}>
+                      {role.name}
+                    </option>
+                  ))}
                 </select>
               </div>
             </section>
@@ -429,7 +477,9 @@ export default function Page() {
             </section>
             <div className="flex justify-end gap-2">
               <DialogClose variant="outline">Cancel</DialogClose>
-              <Button type="submit" className="bg-orange-500 text-black hover:bg-orange-400">Create User</Button>
+              <Button type="submit" isDisabled={saving} className="bg-orange-500 text-black hover:bg-orange-400">
+                {saving ? "Saving..." : "Create User"}
+              </Button>
             </div>
           </form>
         </Dialog>

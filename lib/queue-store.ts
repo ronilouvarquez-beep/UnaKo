@@ -8,6 +8,7 @@ export type QueueTicket = {
   window: string
   date: string
   status: QueueStatus
+  priority?: boolean
 }
 
 const QUEUE_KEY = "unako-queue-tickets"
@@ -28,6 +29,12 @@ const seedTickets: QueueTicket[] = [
   { office: "teller", queueNumber: "A-104", transaction: "Payment Processing", window: "Teller 1", date: "08/29/2026", status: "Waiting" },
   { office: "teller", queueNumber: "A-105", transaction: "Document Request", window: "Teller 3", date: "08/29/2026", status: "Waiting" },
   { office: "teller", queueNumber: "A-106", transaction: "Payment Processing", window: "Teller 2", date: "08/29/2026", status: "Waiting" },
+  { office: "teller", queueNumber: "A-107", transaction: "Tuition Payment", window: "Teller 1", date: "08/29/2026", status: "Waiting" },
+  { office: "teller", queueNumber: "A-108", transaction: "Balance Inquiry", window: "Teller 1", date: "08/29/2026", status: "Waiting" },
+  { office: "teller", queueNumber: "A-109", transaction: "Official Receipt", window: "Teller 1", date: "08/29/2026", status: "Waiting" },
+  { office: "teller", queueNumber: "A-110", transaction: "Payment Processing", window: "Teller 1", date: "08/29/2026", status: "Waiting" },
+  { office: "teller", queueNumber: "P-101", transaction: "Payment Processing", window: "Teller 1", date: "08/29/2026", status: "Waiting", priority: true },
+  { office: "teller", queueNumber: "P-102", transaction: "Document Request", window: "Teller 1", date: "08/29/2026", status: "Waiting", priority: true },
 ]
 
 function notify() {
@@ -63,7 +70,7 @@ export function subscribeTickets(onChange: () => void) {
   }
 }
 
-export function nextQueueNumber(office: QueueOffice, tickets: QueueTicket[]) {
+export function nextQueueNumbers(office: QueueOffice, tickets: QueueTicket[], count: number) {
   const prefix = office === "registrar" ? "R" : "A"
   const highest = tickets
     .filter((ticket) => ticket.office === office)
@@ -71,7 +78,40 @@ export function nextQueueNumber(office: QueueOffice, tickets: QueueTicket[]) {
       const value = Number(ticket.queueNumber.replace(`${prefix}-`, ""))
       return Number.isNaN(value) ? max : Math.max(max, value)
     }, 100)
-  return `${prefix}-${String(highest + 1).padStart(3, "0")}`
+
+  return Array.from({ length: count }, (_, index) => `${prefix}-${String(highest + 1 + index).padStart(3, "0")}`)
+}
+
+export function nextQueueNumber(office: QueueOffice, tickets: QueueTicket[]) {
+  return nextQueueNumbers(office, tickets, 1)[0]
+}
+
+export function windowNumberFromLabel(windowName: string | number | null | undefined) {
+  if (typeof windowName === "number" && Number.isInteger(windowName) && windowName > 0) return windowName
+  const match = String(windowName ?? "").match(/(\d+)/)
+  if (!match) return null
+  const parsed = Number(match[1])
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null
+}
+
+export function nextWindowQueueNumber(
+  office: QueueOffice,
+  tickets: QueueTicket[],
+  windowNumber: number
+) {
+  const letter = office === "registrar" ? "R" : "A"
+  const prefix = `${letter}${windowNumber}-`
+  const highest = tickets
+    .filter((ticket) => ticket.office === office)
+    .filter((ticket) => windowNumberFromLabel(ticket.window) === windowNumber)
+    .reduce((max, ticket) => {
+      const prefixed = ticket.queueNumber.toUpperCase().startsWith(prefix)
+        ? Number(ticket.queueNumber.slice(prefix.length))
+        : Number(ticket.queueNumber.match(/(\d+)$/)?.[1])
+      return Number.isNaN(prefixed) ? max : Math.max(max, prefixed)
+    }, 0)
+
+  return `${prefix}${String(highest + 1).padStart(3, "0")}`
 }
 
 export function todayLabel() {
@@ -85,4 +125,57 @@ export const OFFICE_WINDOWS: Record<QueueOffice, string[]> = {
 
 export function resetOfficeTickets(tickets: QueueTicket[], office: QueueOffice) {
   return [...seedTickets.filter((ticket) => ticket.office === office), ...tickets.filter((ticket) => ticket.office !== office)]
+}
+
+export type QueueCallEvent = {
+  id: string
+  office: QueueOffice
+  queueNumber: string
+  transaction: string
+  window: string
+  windowNumber: number
+  at: number
+}
+
+const CALL_KEY = "unako-queue-call"
+const CALL_EVENT = "unako-queue-call"
+
+export function publishQueueCall(call: Omit<QueueCallEvent, "id" | "at"> & { id?: string }) {
+  if (typeof window === "undefined") return
+  const payload: QueueCallEvent = {
+    office: call.office,
+    queueNumber: call.queueNumber,
+    transaction: call.transaction,
+    window: call.window,
+    windowNumber: call.windowNumber,
+    id: call.id ?? `${Date.now()}-${call.queueNumber}`,
+    at: Date.now(),
+  }
+  localStorage.setItem(CALL_KEY, JSON.stringify(payload))
+  window.dispatchEvent(new CustomEvent<QueueCallEvent>(CALL_EVENT, { detail: payload }))
+}
+
+export function subscribeQueueCalls(onCall: (call: QueueCallEvent) => void) {
+  if (typeof window === "undefined") return () => {}
+
+  const onCustom = (event: Event) => {
+    const detail = (event as CustomEvent<QueueCallEvent>).detail
+    if (detail?.queueNumber) onCall(detail)
+  }
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== CALL_KEY || !event.newValue) return
+    try {
+      const parsed = JSON.parse(event.newValue) as QueueCallEvent
+      if (parsed?.queueNumber) onCall(parsed)
+    } catch {
+      // Ignore a malformed call payload.
+    }
+  }
+
+  window.addEventListener(CALL_EVENT, onCustom)
+  window.addEventListener("storage", onStorage)
+  return () => {
+    window.removeEventListener(CALL_EVENT, onCustom)
+    window.removeEventListener("storage", onStorage)
+  }
 }

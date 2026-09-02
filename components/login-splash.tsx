@@ -56,7 +56,7 @@ export function LoginSplash({ onDone }: { onDone: () => void }) {
           className="h-20 w-auto object-contain"
           priority
         />
-        <p className="text-lg font-semibold tracking-tight">UnaKo</p>
+        <p className="text-lg font-semibold tracking-tight text-gray-900 dark:text-white">UnaKo</p>
       </div>
     </div>
   )

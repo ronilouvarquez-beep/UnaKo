@@ -13,8 +13,20 @@ import {
   CarouselPrevious,
 } from "@/components/ui/carousel"
 import { Separator } from "@/components/ui/separator"
+import { announceNumber } from "@/lib/announce"
 import { useQueue } from "@/hooks/use-queue"
-import { OFFICE_WINDOWS, type QueueOffice } from "@/lib/queue-store"
+import { useQueueRegistrations } from "@/hooks/use-queue-registrations"
+import { registrationAsTicket } from "@/lib/db-queue-registrations"
+import type { DbQueueCall } from "@/lib/db-queue-calls"
+import { windowLabel } from "@/lib/db-transactions"
+import {
+  OFFICE_WINDOWS,
+  subscribeQueueCalls,
+  windowNumberFromLabel,
+  type QueueCallEvent,
+  type QueueOffice,
+  type QueueTicket,
+} from "@/lib/queue-store"
 import { Clock01Icon, FullScreenIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
@@ -49,14 +61,46 @@ export function RegistrarViewScreen({
   description: string
   office?: QueueOffice
 }) {
-  const { tickets } = useQueue(office)
+  const { tickets: localTickets } = useQueue(office)
+  const { tickets: tellerTickets } = useQueue("teller")
+  const { rows: dbRegistrations } = useQueueRegistrations(
+    office === "registrar" ? 4000 : 0,
+    office === "registrar"
+  )
+  const [liveCalls, setLiveCalls] = React.useState<QueueCallEvent[]>([])
+  const tickets =
+    office === "registrar"
+      ? [...dbRegistrations]
+          .sort((first, second) =>
+            String(first.registered_at ?? first.created_at ?? "").localeCompare(
+              String(second.registered_at ?? second.created_at ?? "")
+            )
+          )
+          .map(registrationAsTicket)
+      : localTickets
   const windows = OFFICE_WINDOWS[office]
+  const latestCallByWindow = new Map<number, QueueCallEvent>()
+  for (const call of liveCalls) {
+    if (!latestCallByWindow.has(call.windowNumber)) latestCallByWindow.set(call.windowNumber, call)
+  }
+  const tellerServingByWindow = new Map<number, QueueTicket>()
+  if (office === "registrar") {
+    for (const ticket of tellerTickets) {
+      if (ticket.status !== "Serving") continue
+      const windowNumber = windowNumberFromLabel(ticket.window)
+      if (windowNumber) tellerServingByWindow.set(windowNumber, ticket)
+    }
+  }
   const nowServing = windows.map((windowName) => {
+    const windowNumber = windowNumberFromLabel(windowName)
+    const liveCall = windowNumber ? latestCallByWindow.get(windowNumber) : undefined
+    const tellerServing = windowNumber ? tellerServingByWindow.get(windowNumber) : undefined
     const serving = tickets.find((ticket) => ticket.window === windowName && ticket.status === "Serving")
     return {
       window: windowName,
-      transaction: serving?.transaction ?? "Idle",
-      number: serving?.queueNumber ?? "—",
+      transaction: liveCall?.transaction ?? tellerServing?.transaction ?? serving?.transaction ?? "Idle",
+      number: liveCall?.queueNumber ?? tellerServing?.queueNumber ?? serving?.queueNumber ?? "—",
+      callKey: liveCall ? `${liveCall.id}:${liveCall.at}` : tellerServing?.queueNumber ?? serving?.queueNumber ?? "",
     }
   })
   const waitingNumbers = tickets.filter((ticket) => ticket.status === "Waiting")
@@ -66,6 +110,7 @@ export function RegistrarViewScreen({
   const [currentTime, setCurrentTime] = React.useState<Date | null>(null)
   const [carouselApi, setCarouselApi] = React.useState<CarouselApi>()
   const [isFullView, setIsFullView] = React.useState(false)
+  const [blinkingWindows, setBlinkingWindows] = React.useState<Record<number, number>>({})
 
   React.useEffect(() => {
     const updateTime = () => setCurrentTime(new Date())
@@ -90,6 +135,104 @@ export function RegistrarViewScreen({
     const intervalId = window.setInterval(() => carouselApi.scrollNext(), 5000)
     return () => window.clearInterval(intervalId)
   }, [carouselApi])
+
+  React.useEffect(() => {
+    if (office !== "registrar") return
+
+    const spokenKeys = new Set<string>()
+    let primed = false
+    const callKeyOf = (call: QueueCallEvent) =>
+      `${call.windowNumber}:${call.queueNumber}:${Math.round(call.at / 2000)}`
+
+    const blinkTimers: Record<number, number> = {}
+    const startBlink = (windowNumber: number) => {
+      setBlinkingWindows((current) => ({ ...current, [windowNumber]: Date.now() }))
+      if (blinkTimers[windowNumber]) window.clearTimeout(blinkTimers[windowNumber])
+      blinkTimers[windowNumber] = window.setTimeout(() => {
+        setBlinkingWindows((current) => {
+          const next = { ...current }
+          delete next[windowNumber]
+          return next
+        })
+      }, 8000)
+    }
+
+    const rememberCall = (call: QueueCallEvent) => {
+      startBlink(call.windowNumber)
+      setLiveCalls((current) => {
+        const withoutDup = current.filter(
+          (item) =>
+            !(
+              item.queueNumber === call.queueNumber &&
+              item.windowNumber === call.windowNumber &&
+              Math.abs(item.at - call.at) < 8000
+            )
+        )
+        return [call, ...withoutDup].slice(0, 30)
+      })
+    }
+
+    const speakCall = (call: QueueCallEvent) => {
+      const key = callKeyOf(call)
+      if (spokenKeys.has(key)) return
+      spokenKeys.add(key)
+      startBlink(call.windowNumber)
+      window.setTimeout(() => {
+        announceNumber(call.queueNumber, call.transaction, call.window)
+      }, 400)
+    }
+
+    const unsubscribe = subscribeQueueCalls((call) => {
+      if (call.office !== "teller") return
+      rememberCall(call)
+      speakCall(call)
+    })
+
+    const toCallEvent = (call: DbQueueCall): QueueCallEvent | null => {
+      const windowNumber = Number(call.window_number)
+      if (!Number.isInteger(windowNumber) || windowNumber < 1 || !call.transaction_number) return null
+      return {
+        id: String(call.id),
+        office: "teller",
+        queueNumber: call.transaction_number,
+        transaction: call.transaction_type?.trim() || call.transaction_number,
+        window: windowLabel(windowNumber),
+        windowNumber,
+        at: call.called_at ? new Date(call.called_at).getTime() : Date.now(),
+      }
+    }
+
+    const refreshCalls = async () => {
+      try {
+        const response = await fetch("/api/queue-calls")
+        const payload = await response.json()
+        if (!response.ok || !Array.isArray(payload)) return
+        const next = payload
+          .map((row: DbQueueCall) => toCallEvent(row))
+          .filter((row: QueueCallEvent | null): row is QueueCallEvent => row != null)
+        if (!primed) {
+          primed = true
+          for (const call of next) spokenKeys.add(callKeyOf(call))
+          setLiveCalls(next.slice(0, 30))
+          return
+        }
+        setLiveCalls(next.slice(0, 30))
+        if (next[0]) speakCall(next[0])
+      } catch {
+        // Keep the last call list if a refresh fails.
+      }
+    }
+
+    void refreshCalls()
+    const intervalId = window.setInterval(() => {
+      void refreshCalls()
+    }, 2000)
+    return () => {
+      unsubscribe()
+      window.clearInterval(intervalId)
+      Object.values(blinkTimers).forEach((timeoutId) => window.clearTimeout(timeoutId))
+    }
+  }, [office])
 
   const toggleFullView = () => {
     if (!displayRef.current) return
@@ -187,7 +330,15 @@ export function RegistrarViewScreen({
                   >
                     <p className="text-2xl font-semibold tracking-tight sm:text-3xl">{window.window}</p>
                     <p className="text-sm text-muted-foreground">{window.transaction}</p>
-                    <div className="mt-1 animate-blink text-5xl font-semibold tracking-tight text-orange-400 sm:text-6xl">
+                    <div
+                      className={`mt-1 text-5xl font-semibold tracking-tight sm:text-6xl ${
+                        window.number !== "—" && blinkingWindows[windowNumberFromLabel(window.window) ?? 0]
+                          ? "animate-blink text-orange-400"
+                          : window.number !== "—"
+                            ? "text-orange-400"
+                            : "text-muted-foreground"
+                      }`}
+                    >
                       {window.number}
                     </div>
                   </div>
@@ -214,16 +365,10 @@ export function RegistrarViewScreen({
                   </thead>
                   <tbody>
                     {visibleWaitingNumbers.length > 0 ? (
-                      visibleWaitingNumbers.map((ticket, index) => (
-                      <tr
-                        key={ticket.queueNumber}
-                        className={`border-b last:border-0 ${index === 0 ? "bg-orange-500/10" : ""}`}
-                      >
+                      visibleWaitingNumbers.map((ticket) => (
+                      <tr key={ticket.queueNumber} className="border-b last:border-0">
                         <td className="break-words px-3 py-3">{ticket.transaction}</td>
-                        <td className="px-3 py-3 font-medium">
-                          {ticket.queueNumber}
-                          {index === 0 ? <span className="ml-2 text-xs text-orange-400">Next</span> : null}
-                        </td>
+                        <td className="px-3 py-3 font-medium">{ticket.queueNumber}</td>
                         <td className="break-words px-3 py-3 text-muted-foreground">{ticket.window}</td>
                       </tr>
                       ))

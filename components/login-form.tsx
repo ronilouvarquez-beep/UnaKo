@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation"
 import * as React from "react"
 
 import { cn } from "@/lib/utils"
-import { authenticate, ROLE_HOME } from "@/lib/auth"
+import { authenticate, ROLE_HOME, setSession, type Session } from "@/lib/auth"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -31,11 +31,28 @@ export function LoginForm({
   const router = useRouter()
   const [error, setError] = React.useState("")
 
-  const handleLogin = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleLogin = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const formData = new FormData(event.currentTarget)
     const email = formData.get("email")?.toString() ?? ""
     const password = formData.get("password")?.toString() ?? ""
+
+    try {
+      const response = await fetch("/api/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      })
+      if (response.ok) {
+        const session = (await response.json()) as Session
+        setSession(session)
+        router.push(destinations[session.role])
+        return
+      }
+    } catch {
+      // Fall back to local demo accounts if the database is unreachable.
+    }
+
     const session = authenticate(email, password)
     if (!session) {
       setError("Invalid email or password.")

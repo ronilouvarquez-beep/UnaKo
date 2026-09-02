@@ -443,14 +443,14 @@ export default function Home() {
               className="h-12 w-auto object-contain dark:hidden"
               priority
             />
-            <Image
+        <Image
               src="/logo-dark.png"
               alt=""
               width={48}
               height={48}
               className="hidden h-12 w-auto object-contain dark:block"
-              priority
-            />
+          priority
+        />
             <span className="text-sm font-semibold tracking-tight">UnaKo</span>
           </Link>
           <nav className="hidden items-center gap-6 text-sm text-muted-foreground md:flex">

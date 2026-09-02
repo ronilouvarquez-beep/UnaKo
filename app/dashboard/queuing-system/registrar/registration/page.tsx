@@ -1,11 +1,11 @@
 "use client"
 
 import * as React from "react"
+import { toast } from "sonner"
 
 import { RegistrarSidebar } from "@/components/registrar-sidebar"
 import { SiteHeader } from "@/components/site-header"
-import { useQueue } from "@/hooks/use-queue"
-import { nextQueueNumber, todayLabel } from "@/lib/queue-store"
+import { useQueueRegistrations } from "@/hooks/use-queue-registrations"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogClose, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
@@ -22,6 +22,7 @@ import {
   LeftToRightListBulletIcon,
   MoreHorizontalCircle01Icon,
   RefreshCwIcon,
+  PrinterIcon,
   SearchIcon,
   Tick02Icon,
   UnfoldMoreIcon,
@@ -29,6 +30,18 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { announceNumber } from "@/lib/announce"
+import {
+  adminQueueOptions,
+  uniqueTransactionNames,
+  windowsForTransactionName,
+  type DbQueueTransaction,
+} from "@/lib/db-queue-transactions"
+import { windowLabel } from "@/lib/db-transactions"
+import {
+  nextPriorityRegistrationNumber,
+  nextRegistrationNumber,
+  registrationAsTicket,
+} from "@/lib/db-queue-registrations"
 import type { QueueStatus } from "@/lib/queue-store"
 
 const columns = [
@@ -42,6 +55,21 @@ const columns = [
 
 type ColumnKey = (typeof columns)[number]["key"]
 
+type RegistrationSummary = {
+  transaction: string
+  queueNumber: string
+  window: string
+  windowNumber: number
+  issuedAt: Date
+  priorityLabels: string[]
+}
+
+const priorityOptions = [
+  { id: "pwd", label: "PWD" },
+  { id: "pregnant", label: "Pregnant" },
+  { id: "senior", label: "Senior Citizen" },
+] as const
+
 const statusClass: Record<QueueStatus, string> = {
   Waiting: "border border-orange-500/50 text-orange-400",
   Serving: "bg-orange-500 font-medium text-black",
@@ -49,9 +77,20 @@ const statusClass: Record<QueueStatus, string> = {
 }
 
 export default function Page() {
-  const { tickets: registrations, updateAll } = useQueue("registrar")
+  const { rows: dbRegistrations, refresh: refreshRegistrations } = useQueueRegistrations()
+  const registrations = dbRegistrations.map((row) => ({
+    ...registrationAsTicket(row),
+    id: row.id,
+  }))
+  const [adminQueues, setAdminQueues] = React.useState<DbQueueTransaction[]>([])
+  const [selectedTransaction, setSelectedTransaction] = React.useState("")
+  const [selectedWindowNumber, setSelectedWindowNumber] = React.useState<number | null>(null)
+  const [selectedPriorities, setSelectedPriorities] = React.useState<string[]>([])
   const [search, setSearch] = React.useState("")
+  const [saving, setSaving] = React.useState(false)
   const [newRegistrationOpen, setNewRegistrationOpen] = React.useState(false)
+  const [summaryOpen, setSummaryOpen] = React.useState(false)
+  const [summary, setSummary] = React.useState<RegistrationSummary | null>(null)
   const [filterStatus, setFilterStatus] = React.useState("All")
   const [showFilters, setShowFilters] = React.useState(false)
   const [showColumns, setShowColumns] = React.useState(false)
@@ -111,55 +150,188 @@ export default function Page() {
     })
   }
 
-  const createRegistration = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const formData = new FormData(event.currentTarget)
-    const transaction = formData.get("transaction")?.toString() ?? ""
-    const windowName = formData.get("window")?.toString() ?? ""
-    if (!transaction || !windowName) return
+  const refreshAdminQueues = React.useCallback(async () => {
+    const response = await fetch("/api/queue-transactions")
+    const payload = await response.json()
+    if (!response.ok) {
+      toast.error(typeof payload.error === "string" ? payload.error : "Could not load transactions.")
+      return
+    }
+    setAdminQueues(Array.isArray(payload) ? payload : [])
+  }, [])
 
-    updateAll((current) => [
-      {
-        office: "registrar",
-        queueNumber: nextQueueNumber("registrar", current),
-        transaction,
-        window: windowName,
-        date: todayLabel(),
-        status: "Waiting",
-      },
-      ...current,
-    ])
+  React.useEffect(() => {
+    void refreshAdminQueues()
+  }, [refreshAdminQueues])
+
+  const transactionNames = uniqueTransactionNames(adminQueueOptions(adminQueues))
+  const belongingWindows = windowsForTransactionName(adminQueues, selectedTransaction)
+  const isPriority = selectedPriorities.length > 0
+  const nextNumber =
+    selectedWindowNumber == null
+      ? ""
+      : isPriority
+        ? nextPriorityRegistrationNumber(dbRegistrations, selectedWindowNumber)
+        : nextRegistrationNumber(dbRegistrations, selectedWindowNumber)
+  const selectedPriorityLabels = priorityOptions
+    .filter((option) => selectedPriorities.includes(option.id))
+    .map((option) => option.label)
+
+  const resetCreateForm = () => {
+    setSelectedTransaction("")
+    setSelectedWindowNumber(null)
+    setSelectedPriorities([])
+  }
+
+  const togglePriority = (id: string) => {
+    setSelectedPriorities((current) =>
+      current.includes(id) ? current.filter((item) => item !== id) : [...current, id]
+    )
+  }
+
+  const selectTransaction = (name: string) => {
+    setSelectedTransaction(name)
+    const windows = windowsForTransactionName(adminQueues, name)
+    setSelectedWindowNumber(windows[0] ?? null)
+  }
+
+  const openSummary = () => {
+    if (!selectedTransaction || selectedWindowNumber == null || !nextNumber) {
+      toast.error("Select a transaction first.")
+      return
+    }
+    setSummary({
+      transaction: selectedTransaction,
+      queueNumber: nextNumber,
+      window: windowLabel(selectedWindowNumber),
+      windowNumber: selectedWindowNumber,
+      issuedAt: new Date(),
+      priorityLabels: selectedPriorityLabels,
+    })
     setNewRegistrationOpen(false)
-    setPage(1)
+    setSummaryOpen(true)
   }
 
-  const callRegistration = (queueNumber: string, windowName: string) => {
-    updateAll((current) =>
-      current.map((ticket) => {
-        if (ticket.office !== "registrar") return ticket
-        if (ticket.window === windowName && ticket.status === "Serving") {
-          return { ...ticket, status: "Completed" }
-        }
-        if (ticket.queueNumber === queueNumber) {
-          return { ...ticket, status: "Serving" }
-        }
-        return ticket
+  const addRegistration = async () => {
+    if (!summary || saving) return
+    setSaving(true)
+    try {
+      const response = await fetch("/api/queue-registrations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          transaction_type: summary.transaction,
+          transaction_number: summary.queueNumber,
+          window_number: summary.windowNumber,
+          registered_at: summary.issuedAt.toISOString(),
+          status: "waiting",
+        }),
       })
-    )
-    const ticket = registrations.find((item) => item.queueNumber === queueNumber)
-    if (ticket) announceNumber(ticket.queueNumber, ticket.transaction)
+      const payload = await response.json()
+      if (!response.ok) {
+        toast.error(typeof payload.error === "string" ? payload.error : "Could not save registration.")
+        return
+      }
+
+      await refreshRegistrations()
+      setSummaryOpen(false)
+      setSummary(null)
+      resetCreateForm()
+      setPage(1)
+      toast.success(`${summary.transaction} was registered as ${summary.queueNumber}.`)
+    } catch {
+      toast.error("Could not save registration.")
+    } finally {
+      setSaving(false)
+    }
   }
 
-  const completeRegistration = (queueNumber: string) => {
-    updateAll((current) =>
-      current.map((ticket) =>
-        ticket.queueNumber === queueNumber ? { ...ticket, status: "Completed" as const } : ticket
+  const printSummary = () => {
+    if (!summary) return
+    const date = summary.issuedAt.toLocaleDateString(undefined, {
+      month: "long",
+      day: "numeric",
+      year: "numeric",
+    })
+    const time = summary.issuedAt.toLocaleTimeString(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+      second: "2-digit",
+    })
+    const popup = window.open("", "_blank", "width=420,height=560")
+    if (!popup) {
+      toast.error("Allow pop-ups to print the summary.")
+      return
+    }
+    const escapeHtml = (value: string) =>
+      value.replace(/[&<>"']/g, (char) =>
+        ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char] ?? char
       )
-    )
+    const safeTransaction = escapeHtml(summary.transaction)
+    const safeNumber = escapeHtml(summary.queueNumber)
+    const safePriority = escapeHtml(summary.priorityLabels.join(", ") || "None")
+    popup.document.write(`<!DOCTYPE html>
+<html>
+  <head>
+    <title>${safeNumber}</title>
+    <style>
+      body { font-family: Arial, sans-serif; padding: 32px; color: #111; }
+      h1 { margin: 0 0 8px; font-size: 20px; }
+      p { margin: 0 0 24px; color: #555; }
+      .row { display: flex; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid #ddd; }
+      .label { color: #666; }
+      .value { font-weight: 700; }
+      .number { font-size: 36px; letter-spacing: 0.04em; }
+    </style>
+  </head>
+  <body>
+    <h1>Registration Summary</h1>
+    <p>Christ the King College de Maranding, Inc.</p>
+    <div class="row"><span class="label">Transaction</span><span class="value">${safeTransaction}</span></div>
+    <div class="row"><span class="label">Queue number</span><span class="value number">${safeNumber}</span></div>
+    <div class="row"><span class="label">Priority</span><span class="value">${safePriority}</span></div>
+    <div class="row"><span class="label">Date</span><span class="value">${date}</span></div>
+    <div class="row"><span class="label">Time</span><span class="value">${time}</span></div>
+  </body>
+</html>`)
+    popup.document.close()
+    popup.focus()
+    popup.print()
   }
 
-  const removeRegistration = (queueNumber: string) => {
-    updateAll((current) => current.filter((ticket) => ticket.queueNumber !== queueNumber))
+  const updateRegistrationStatus = async (id: string, status: "serving" | "completed") => {
+    const response = await fetch(`/api/queue-registrations/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    })
+    const payload = await response.json().catch(() => ({}))
+    if (!response.ok) {
+      toast.error(typeof payload.error === "string" ? payload.error : "Could not update registration.")
+      return false
+    }
+    await refreshRegistrations()
+    return true
+  }
+
+  const callRegistration = async (registration: { id: string; queueNumber: string; transaction: string }) => {
+    const updated = await updateRegistrationStatus(registration.id, "serving")
+    if (updated) announceNumber(registration.queueNumber, registration.transaction)
+  }
+
+  const completeRegistration = async (id: string) => {
+    await updateRegistrationStatus(id, "completed")
+  }
+
+  const removeRegistration = async (id: string) => {
+    const response = await fetch(`/api/queue-registrations/${id}`, { method: "DELETE" })
+    const payload = await response.json().catch(() => ({}))
+    if (!response.ok) {
+      toast.error(typeof payload.error === "string" ? payload.error : "Could not delete registration.")
+      return
+    }
+    await refreshRegistrations()
+    toast.success("Registration removed.")
   }
 
   return (
@@ -182,7 +354,15 @@ export default function Page() {
                 Manage student queue registrations for the registrar office.
               </p>
             </div>
-            <Button size="lg" className="bg-orange-500 text-black hover:bg-orange-400" onPress={() => setNewRegistrationOpen(true)}>
+            <Button
+              size="lg"
+              className="bg-orange-500 text-black hover:bg-orange-400"
+              onPress={() => {
+                resetCreateForm()
+                setNewRegistrationOpen(true)
+                void refreshAdminQueues()
+              }}
+            >
               <HugeiconsIcon icon={Add01Icon} strokeWidth={2} />
               New
             </Button>
@@ -271,7 +451,7 @@ export default function Page() {
               </thead>
               <tbody>
                 {visibleRegistrations.map((registration) => (
-                  <tr key={registration.queueNumber} className="border-b last:border-0">
+                  <tr key={registration.id} className="border-b last:border-0">
                     {visibleColumns.queueNumber ? <td className="px-3 py-3 font-medium">{registration.queueNumber}</td> : null}
                     {visibleColumns.transaction ? <td className="truncate px-3 py-3">{registration.transaction}</td> : null}
                     {visibleColumns.window ? <td className="px-3 py-3">{registration.window}</td> : null}
@@ -291,18 +471,18 @@ export default function Page() {
                           </Button>
                           <DropdownMenu className="min-w-32" placement="bottom end">
                             {registration.status === "Waiting" ? (
-                              <DropdownMenuItem onAction={() => callRegistration(registration.queueNumber, registration.window)}>
+                              <DropdownMenuItem onAction={() => callRegistration(registration)}>
                                 <HugeiconsIcon icon={VolumeHighIcon} strokeWidth={2} />
                                 Call
                               </DropdownMenuItem>
                             ) : null}
                             {registration.status === "Serving" ? (
-                              <DropdownMenuItem onAction={() => completeRegistration(registration.queueNumber)}>
+                              <DropdownMenuItem onAction={() => completeRegistration(registration.id)}>
                                 <HugeiconsIcon icon={Tick02Icon} strokeWidth={2} />
                                 Complete
                               </DropdownMenuItem>
                             ) : null}
-                            <DropdownMenuItem variant="destructive" onAction={() => removeRegistration(registration.queueNumber)}>
+                            <DropdownMenuItem variant="destructive" onAction={() => removeRegistration(registration.id)}>
                               <HugeiconsIcon icon={Delete02Icon} strokeWidth={2} />
                               Delete
                             </DropdownMenuItem>
@@ -348,40 +528,168 @@ export default function Page() {
         </main>
         <Dialog
           isOpen={newRegistrationOpen}
-          onOpenChange={setNewRegistrationOpen}
-          className="w-[calc(100%-2rem)] !max-w-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto sm:!max-w-2xl"
+          onOpenChange={(open) => {
+            setNewRegistrationOpen(open)
+            if (!open) resetCreateForm()
+          }}
+          className="w-[calc(100%-2rem)] !max-w-lg"
         >
           <DialogHeader>
             <DialogTitle className="text-xl font-semibold">Create Registration</DialogTitle>
-            <DialogDescription>Add a transaction to the registrar queuing list.</DialogDescription>
+            <DialogDescription>
+              Select a transaction first. The window it belongs to will appear, and the next queue number for that window is assigned automatically.
+            </DialogDescription>
           </DialogHeader>
-          <form className="grid gap-4" onSubmit={createRegistration}>
+          <div className="grid gap-4">
             <div className="grid gap-1.5">
               <Label htmlFor="registration-transaction">Transaction</Label>
-              <select id="registration-transaction" name="transaction" required className="h-10 rounded-md border border-input bg-background px-3 text-sm">
+              <select
+                id="registration-transaction"
+                name="transaction"
+                value={selectedTransaction}
+                onChange={(event) => selectTransaction(event.target.value)}
+                className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+              >
                 <option value="">Select a transaction</option>
-                <option>Enrollment</option>
-                <option>Transcript Request</option>
-                <option>Certification</option>
-                <option>Document Request</option>
+                {transactionNames.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
               </select>
+              {transactionNames.length === 0 ? (
+                <p className="text-xs text-muted-foreground">No admin transactions yet. Add them in Manage Queues first.</p>
+              ) : null}
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="registration-window">Window</Label>
-              <select id="registration-window" name="window" required className="h-10 rounded-md border border-input bg-background px-3 text-sm">
-                <option value="">Select a window</option>
-                <option>Window 1</option>
-                <option>Window 2</option>
-                <option>Window 3</option>
-              </select>
+              {belongingWindows.length > 1 ? (
+                <select
+                  id="registration-window"
+                  value={selectedWindowNumber ?? ""}
+                  onChange={(event) => setSelectedWindowNumber(Number(event.target.value))}
+                  className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+                >
+                  {belongingWindows.map((windowNumber) => (
+                    <option key={windowNumber} value={windowNumber}>
+                      {windowLabel(windowNumber)}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <Input
+                  id="registration-window"
+                  readOnly
+                  value={selectedWindowNumber ? windowLabel(selectedWindowNumber) : ""}
+                  placeholder="Select a transaction to see its window"
+                  className="h-10 bg-muted"
+                />
+              )}
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Priority number</Label>
+              <div className="grid gap-2 rounded-md border px-3 py-2">
+                {priorityOptions.map((option) => (
+                  <label key={option.id} className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={selectedPriorities.includes(option.id)}
+                      onChange={() => togglePriority(option.id)}
+                      className="size-4 accent-orange-500"
+                    />
+                    {option.label}
+                  </label>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Check PWD, pregnant, or senior citizen to issue a priority number.
+              </p>
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="registration-number">Queue number</Label>
+              <Input
+                id="registration-number"
+                readOnly
+                value={nextNumber}
+                placeholder="Assigned after you select a transaction"
+                className="h-10 bg-muted"
+              />
+              <p className="text-xs text-muted-foreground">
+                {isPriority
+                  ? "Priority numbers are assigned separately for each window."
+                  : "Numbers continue in order for each window."}
+              </p>
             </div>
             <div className="flex justify-end gap-2">
               <DialogClose variant="outline">Cancel</DialogClose>
-              <Button type="submit" className="bg-orange-500 text-black hover:bg-orange-400">
+              <Button
+                type="button"
+                isDisabled={!selectedTransaction || selectedWindowNumber == null}
+                className="bg-orange-500 text-black hover:bg-orange-400"
+                onPress={openSummary}
+              >
                 Create Registration
               </Button>
             </div>
-          </form>
+          </div>
+        </Dialog>
+        <Dialog
+          isOpen={summaryOpen}
+          onOpenChange={(open) => {
+            setSummaryOpen(open)
+            if (!open) {
+              setSummary(null)
+              resetCreateForm()
+            }
+          }}
+          className="w-[calc(100%-2rem)] !max-w-md"
+        >
+          <DialogHeader>
+            <DialogTitle className="text-xl font-semibold">Registration Summary</DialogTitle>
+            <DialogDescription>Review the queue ticket, then print it or add it to the list.</DialogDescription>
+          </DialogHeader>
+          {summary ? (
+            <div className="grid gap-4">
+              <div className="grid gap-3 rounded-lg border p-4">
+                <div className="flex items-start justify-between gap-4">
+                  <span className="text-sm text-muted-foreground">Transaction</span>
+                  <span className="text-right font-medium">{summary.transaction}</span>
+                </div>
+                <div className="flex items-start justify-between gap-4">
+                  <span className="text-sm text-muted-foreground">Queue number</span>
+                  <span className="text-right text-3xl font-semibold tracking-tight text-orange-400">{summary.queueNumber}</span>
+                </div>
+                {summary.priorityLabels.length > 0 ? (
+                  <div className="flex items-start justify-between gap-4">
+                    <span className="text-sm text-muted-foreground">Priority</span>
+                    <span className="text-right font-medium">{summary.priorityLabels.join(", ")}</span>
+                  </div>
+                ) : null}
+                <div className="flex items-start justify-between gap-4">
+                  <span className="text-sm text-muted-foreground">Date</span>
+                  <span className="text-right font-medium">
+                    {summary.issuedAt.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}
+                  </span>
+                </div>
+                <div className="flex items-start justify-between gap-4">
+                  <span className="text-sm text-muted-foreground">Time</span>
+                  <span className="text-right font-medium">
+                    {summary.issuedAt.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" })}
+                  </span>
+                </div>
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="outline" onPress={printSummary}>
+                  <HugeiconsIcon icon={PrinterIcon} strokeWidth={2} />
+                  Print
+                </Button>
+                <Button type="button" className="bg-orange-500 text-black hover:bg-orange-400" isDisabled={saving} onPress={addRegistration}>
+                  <HugeiconsIcon icon={Add01Icon} strokeWidth={2} />
+                  Add
+                </Button>
+              </div>
+            </div>
+          ) : null}
         </Dialog>
       </SidebarInset>
     </SidebarProvider>

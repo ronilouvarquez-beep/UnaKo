@@ -1,5 +1,7 @@
 "use client"
 
+import { usePathname } from "next/navigation"
+
 import {
   SidebarGroup,
   SidebarGroupContent,
@@ -19,6 +21,8 @@ export function NavMain({
     icon?: React.ReactNode
   }[]
 }) {
+  const pathname = usePathname()
+
   return (
     <SidebarGroup>
       <SidebarGroupContent className="flex flex-col gap-2">
@@ -39,7 +43,7 @@ export function NavMain({
               <SidebarMenuButton
                 href={item.url}
                 tooltip={item.title}
-                isActive={item.title === "Dashboard"}
+                isActive={item.url !== "#" && pathname === item.url}
               >
                 {item.icon}
                 <span>{item.title}</span>

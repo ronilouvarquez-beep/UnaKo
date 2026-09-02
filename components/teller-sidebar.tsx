@@ -43,7 +43,7 @@ const navMain = [
   },
   {
     title: "Queue Management",
-    url: "#",
+    url: "/dashboard/queuing-system/teller/queue-management",
     icon: <HugeiconsIcon icon={UserGroupIcon} strokeWidth={2} />,
   },
   {

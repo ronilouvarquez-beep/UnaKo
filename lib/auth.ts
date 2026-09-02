@@ -8,6 +8,7 @@ export type Account = {
 }
 
 export type Session = {
+  id?: string
   email: string
   name: string
   role: LoginRole
@@ -24,12 +25,20 @@ export const DEMO_ACCOUNTS: Account[] = [
 
 export const ROLE_HOME: Record<LoginRole, string> = {
   admin: "/dashboard/queuing-system",
-  teller: "/dashboard/queuing-system/teller/transactions",
+  teller: "/dashboard/queuing-system/teller",
   registrar: "/dashboard/queuing-system/registrar",
 }
 
-function isLoginRole(value: string): value is LoginRole {
+export function isLoginRole(value: string): value is LoginRole {
   return value === "admin" || value === "teller" || value === "registrar"
+}
+
+export function mapStoredRole(value: string): LoginRole | null {
+  const normalized = value.trim().toLowerCase()
+  if (normalized === "admin" || normalized === "administrator") return "admin"
+  if (normalized === "teller") return "teller"
+  if (normalized === "registrar") return "registrar"
+  return null
 }
 
 export function getStoredAccounts(): Account[] {

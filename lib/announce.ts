@@ -1,12 +1,16 @@
 const announcementSound = "/sounds/Announcement%20sound%20effect%20-%20Sound%20Effects.mp3"
 
-export function announceNumber(number: string, transaction: string) {
+export function announceNumber(number: string, transaction: string, windowName?: string) {
   if (typeof window === "undefined") return
+
+  const spokenNumber = number.replace(/-/g, " ")
+  const spokenWindow = windowName ? ` at ${windowName}` : ""
+  const spokenTransaction = transaction.trim() ? ` for ${transaction}` : ""
 
   const speakNumber = () => {
     if (!window.speechSynthesis) return
     const announcement = new SpeechSynthesisUtterance(
-      `Now serving ${number.replace("-", " ")} for ${transaction}`
+      `Now serving ${spokenNumber}${spokenWindow}${spokenTransaction}`
     )
     const femaleVoice = window.speechSynthesis.getVoices().find((voice) =>
       /female|samantha|karen|victoria|zira|hazel|susan/i.test(voice.name)
